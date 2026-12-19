@@ -7,19 +7,18 @@ VM/qcow2 on non-AWS clouds).
 
 > **External teams & agents**: See [`EXTERNAL_BUILD_GUIDE.md`](EXTERNAL_BUILD_GUIDE.md) for a concise, environment-agnostic build and task-free verification guide.
 
-This directory keeps zero duplicated copies of `OSWorld-dev` files: `inputs.py`
-reads the 116 shared provisioning scripts/configs from the repo root, overlays
-the 9 gated Hugging Face manifest overrides in `manifests/`, verifies all 125
-entries against `sources.sha256` before every build, and ships `standalone.py`
-to export a self-contained copy (with `runtime/` bundled and overlaid) for
-external repositories such as `xlang-ai/osworld_image`.
+Copy this directory as a unit — no parent OSWorld checkout is needed. All
+provisioning scripts, lockfiles, and pinned manifests are bundled under
+`runtime/`, and `inputs.py` verifies all 123 entries against `sources.sha256`
+before every build.
 
 ## What Is Included
 
 - **Cross-family GPU & CPU bootability**: NVIDIA `nvidia-driver-595-open`
   (Turing T4, Ampere A10G/A100, Ada L4/L40S, Hopper H100), `mesa-vulkan-drivers`
   lavapipe fallback on CPU-only hosts, PCI `0x10de` `ExecCondition` drop-in for
-  `nvidia-persistenced`, masked `gpu-manager.service`, dummy Xorg driver, and
+  `nvidia-persistenced`, masked `gpu-manager.service`, race-free dummy Xorg
+  (`/etc/X11/xorg.conf` with `AutoAddGPU "false"` / `AutoBindGPU "false"`), and
   cross-family Netplan DHCP (`match: name: "e*"`, `systemd-networkd-wait-online --any --timeout=15`).
 - **Heavy GPU & scientific runtimes**: Isaac Sim `6.0.1` + IsaacLab, G1 Isaac
   runtime, Cascade & Microduck (PyTorch CUDA + MuJoCo EGL), Biopharma & OpenFE
@@ -38,10 +37,10 @@ external repositories such as `xlang-ai/osworld_image`.
 - **Controller tools**: Python 3.11+, GNU Make, OpenSSH, Packer `>= 1.10.0`,
   Ansible (`python3 -m pip install -r requirements.txt`).
 - **Hugging Face access**: Controller login (`hf auth login` or `HF_TOKEN`) with
-  read access to `xlangai/osworld_v2_2_assets_gated` (22 pinned archives at
-  commit `6dd7281a1b4ddbe2bfda85863aa1826ebd39393a`). The token never leaves the
-  controller: `build.py` resolves short-lived signed CDN redirects and strips
-  `HF_TOKEN` before launching Packer.
+  read access to `xlangai/osworld_v2_2_assets_gated` (18 pinned archives, 5.09 GiB,
+  at commit `6dd7281a1b4ddbe2bfda85863aa1826ebd39393a`). The token never leaves
+  the controller: `build.py` resolves short-lived signed CDN redirects and
+  strips `HF_TOKEN` before launching Packer.
 - **NVIDIA Omniverse EULA**: The Isaac Sim provisioning scripts set
   `OMNI_KIT_ACCEPT_EULA=YES`. Only build if you accept the NVIDIA Omniverse
   License Agreement.
@@ -55,10 +54,10 @@ make test
 make check
 ```
 
-`make check` verifies all 125 SHA-256 locks in `sources.sha256` (116 repo inputs
-plus 9 gated manifest overrides), resolves all 22 authenticated Hugging Face
-redirects (`Authenticated downloads: 22`), validates `packer/aws.pkr.hcl`, and
-syntax-checks `ansible/desktop.yml` without launching any cloud instance.
+`make check` verifies all 123 SHA-256 locks in `sources.sha256`, resolves all
+18 authenticated Hugging Face redirects (`Authenticated downloads: 18`),
+validates `packer/aws.pkr.hcl`, and syntax-checks `ansible/desktop.yml` without
+launching any cloud instance.
 
 ## AWS Build & Parallel Cold Verification
 
@@ -108,11 +107,10 @@ Useful options for `generic_build.py`:
 - `packer_qemu/qemu.pkr.hcl`: build a portable `osworld-v22-heavy.qcow2` from a local v2.1 qcow2 base
 - `profiles/generic_heavy.json`: cloud-agnostic reference capability profile (zero AWS keys); generate fresh measured profiles with `profile_gen.py`
 
-## Standalone Export (for `xlang-ai/osworld_image`)
+## Verification Record (2026-12-19 UTC)
 
-To export a self-contained directory (with `runtime/` bundled, the 9 gated
-manifests overlaid, and `sources.sha256` locked to `runtime/`):
-
-```sh
-python3 standalone.py /path/to/export/v2_2/gpu
-```
+- **Local unit & contract tests**: `32/32` passing (`make test`), all 123 SHA-256 locks verified, and Packer/Ansible syntax checks passing.
+- **Zero-egress dual cold boot (AWS `us-east-1`, unencrypted 300 GiB `gp3`, ~160 GiB used)**:
+  - **GPU clone (`g6.4xlarge`, NVIDIA L4)**: passed first boot, 3/3 consecutive `systemctl restart gdm` with `/dev/dri/card0` active (0 Xorg/DRM races), and full `check.py full` offline suite (Isaac Sim/Lab, G1, OpenMM CUDA, MuJoCo/VirtualGL EGL, Docker, eval venvs, Slicer 5.6.2, Node 22.16.0).
+  - **CPU-only clone (`m6i.4xlarge`)**: passed offline cold boot with `nvidia-persistenced` cleanly skipped via `ConditionPathExists`.
+- **Live E2E task validation**: **27 / 27** OSWorld v2.2 GPU tasks passed on AWS EC2 (`g6.*`/`g5.*`) with 0 Xorg/display failures.
